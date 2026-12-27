@@ -1524,8 +1524,9 @@ class TestExpertReviewFixes(_TempDirTestCase):
         self.assertIn("normal_identifier_12345", redacted)
 
     def test_sync_retries_transient_http_errors_with_backoff(self):
-        import sync as sync_mod
         import urllib.error
+
+        import sync as sync_mod
 
         run_dir = make_run(self.tmp_path)
         webtest.main([

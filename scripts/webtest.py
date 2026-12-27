@@ -48,12 +48,12 @@ from quality import (  # noqa: E402, F401
     EVIDENCE_SUBDIRS,
     IMAGE_EXTENSIONS,
     VAGUE_EXPECTED_PATTERNS,
-    check_dossier_freshness as _q_check_dossier_freshness,
-    check_skill_root as _q_check_skill_root,
-    collect_warnings as _q_collect_warnings,
-    missing_evidence as _missing_evidence,
     validate_run,
 )
+from quality import check_dossier_freshness as _q_check_dossier_freshness  # noqa: E402
+from quality import check_skill_root as _q_check_skill_root  # noqa: E402
+from quality import collect_warnings as _q_collect_warnings  # noqa: E402
+from quality import missing_evidence as _missing_evidence  # noqa: E402, F401
 from reporting import (  # noqa: E402, F401
     LABELS,
     STATUS_LABELS,

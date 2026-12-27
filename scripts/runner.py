@@ -10,6 +10,7 @@ from pathlib import Path
 from quality import load_plan as _load_plan
 from security import filter_noise_lines, redact_secrets
 
+
 def _load_results(run_dir: Path) -> dict:
     out: dict = {}
     for path in sorted((run_dir / "results").glob("*.json")):
