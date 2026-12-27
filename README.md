@@ -1,5 +1,10 @@
 # web-test
 
+[![CI](https://github.com/alekskobelev/web-test-skill/actions/workflows/ci.yml/badge.svg)](https://github.com/alekskobelev/web-test-skill/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)
+![Node.js 22+ LTS](https://img.shields.io/badge/Node.js-22%2B%20LTS%20%7C%2026%2B%20rec-339933.svg)
+
 **Язык:** **RU** | [EN](README.en.md)
 
 Скилл для сквозного black-box тестирования сайтов и веб-приложений в реальном браузере через **`@playwright/cli` 0.1.27** — от запроса и тест-дизайна до скриншотов, баг-репортов и отчёта.
@@ -129,6 +134,7 @@ CI-конфигурации (GitHub Actions, GitLab CI, Jenkins): [docs/ci-cd.md
 | Файл | Для кого | Содержание |
 |---|---|---|
 | [docs/tester-guide.md](docs/tester-guide.md) | Тестировщик (Manual QA) | Инструкция, шаблоны заданий, приёмка отчёта, частые проблемы |
+| [docs/examples/sample-report.md](docs/examples/sample-report.md) | Все | Обезличенный пример готового отчёта о тестировании |
 | [docs/ci-cd.md](docs/ci-cd.md) | AQA / DevOps | Единый `ci_check.py`, GitHub Actions, GitLab CI, Jenkins, вынос в отдельный git-репо |
 | [SKILL.md](SKILL.md) | AI-агент | Операционный плейбук (этапы 0–5, DoD, правила чистоты корня) |
 | [references/test-design.md](references/test-design.md) | Агент и QA | 17 техник тест-дизайна, правило атомарности и приоритеты |

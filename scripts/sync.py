@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -23,6 +24,7 @@ sys.dont_write_bytecode = True
 
 PROVIDERS = ("github", "yandex-tracker", "webhook")
 SYNC_STATE_REL = Path("meta") / "sync-state.json"
+RETRYABLE_HTTP_CODES = frozenset({429, 500, 502, 503, 504})
 
 
 def _load_state(run_dir: Path) -> dict:
@@ -171,6 +173,33 @@ def _redact_headers(headers: dict[str, str]) -> dict[str, str]:
     return masked
 
 
+def _send_with_retry(
+    req: urllib.request.Request,
+    *,
+    timeout: float,
+    max_retries: int,
+    retry_delay: float,
+) -> tuple[int, str]:
+    attempt = 0
+    while True:
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw_resp = resp.read().decode("utf-8", errors="replace")
+                return getattr(resp, "status", 200), raw_resp
+        except urllib.error.HTTPError as exc:
+            if exc.code in RETRYABLE_HTTP_CODES and attempt < max_retries:
+                time.sleep(retry_delay * (2 ** attempt))
+                attempt += 1
+                continue
+            raise
+        except (urllib.error.URLError, TimeoutError):
+            if attempt < max_retries:
+                time.sleep(retry_delay * (2 ** attempt))
+                attempt += 1
+                continue
+            raise
+
+
 def sync_bugs(
     run_dir: Path,
     bugs: dict[str, dict],
@@ -182,6 +211,8 @@ def sync_bugs(
     only: set[str] | None = None,
     redact: Callable[[str], str] = lambda s: s,
     timeout: float = 30.0,
+    max_retries: int = 2,
+    retry_delay: float = 0.5,
 ) -> tuple[list[dict], int]:
     """Sync selected bugs to an external tracker or print dry-run previews.
 
@@ -227,16 +258,17 @@ def sync_bugs(
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         req = urllib.request.Request(url, data=body, headers=headers, method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                raw_resp = resp.read().decode("utf-8", errors="replace")
-                parsed = json.loads(raw_resp) if raw_resp.strip() else {}
-                remote = {
-                    "url": parsed.get("html_url") or parsed.get("url") or parsed.get("self") or "",
-                    "key": parsed.get("key") or parsed.get("number") or parsed.get("id") or "",
-                    "status_code": getattr(resp, "status", 200),
-                }
-                provider_state[bug_id] = remote
-                results.append({"bug_id": bug_id, "status": "synced", "remote": remote})
+            status_code, raw_resp = _send_with_retry(
+                req, timeout=timeout, max_retries=max_retries, retry_delay=retry_delay,
+            )
+            parsed = json.loads(raw_resp) if raw_resp.strip() else {}
+            remote = {
+                "url": parsed.get("html_url") or parsed.get("url") or parsed.get("self") or "",
+                "key": parsed.get("key") or parsed.get("number") or parsed.get("id") or "",
+                "status_code": status_code,
+            }
+            provider_state[bug_id] = remote
+            results.append({"bug_id": bug_id, "status": "synced", "remote": remote})
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")[:300]
             results.append({

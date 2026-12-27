@@ -1,5 +1,10 @@
 # web-test
 
+[![CI](https://github.com/alekskobelev/web-test-skill/actions/workflows/ci.yml/badge.svg)](https://github.com/alekskobelev/web-test-skill/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)
+![Node.js 22+ LTS](https://img.shields.io/badge/Node.js-22%2B%20LTS%20%7C%2026%2B%20rec-339933.svg)
+
 **Language:** [RU](README.md) | **EN**
 
 An end-to-end black-box web testing skill driven by **`@playwright/cli` 0.1.27** in a real browser — from request analysis and test design to screenshots, bug reports, CI gates, and tracker sync.
@@ -122,6 +127,7 @@ python -B scripts/ci_check.py
 | File | Audience | Contents |
 |---|---|---|
 | [docs/en/tester-guide.md](docs/en/tester-guide.md) | Manual QA | Guide, prompt templates, report checklist, troubleshooting |
+| [docs/examples/sample-report.md](docs/examples/sample-report.md) | Everyone | Sample anonymized test report (RU) |
 | [docs/en/ci-cd.md](docs/en/ci-cd.md) | AQA / DevOps | `ci_check.py`, GitHub/GitLab/Jenkins, Docker, `sync-bugs`, standalone repo setup |
 | [SKILL.md](SKILL.md) | AI agent | Operational playbook (Stages 0–5, DoD, root cleanliness rules) |
 | [references/test-design.md](references/test-design.md) | Agent & QA | 17 test-design techniques, atomicity rule, priorities |

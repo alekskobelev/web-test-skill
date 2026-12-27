@@ -13,8 +13,10 @@ RUN apt-get update \
     && playwright-cli install-browser chromium \
     && npm cache clean --force
 
-COPY . /app
+COPY --chown=node:node . /app
 
-RUN mkdir -p /app/web-test-runs
+RUN mkdir -p /app/web-test-runs && chown -R node:node /app/web-test-runs
+
+USER node
 
 CMD ["python3", "-B", "scripts/webtest.py", "doctor"]

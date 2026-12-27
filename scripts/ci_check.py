@@ -32,7 +32,7 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 
 import webtest  # noqa: E402
 
-LF_EXACT = ("scripts/pw", "Dockerfile", ".dockerignore")
+LF_EXACT = ("scripts/pw", "Dockerfile", ".dockerignore", "LICENSE", "pyproject.toml", "Jenkinsfile")
 LF_GLOBS = (
     "*.py",
     "scripts/*.py",
@@ -40,6 +40,7 @@ LF_GLOBS = (
     "*.md",
     "docs/*.md",
     "docs/en/*.md",
+    "docs/examples/*.md",
     "references/*.md",
     "*.yml",
     "*.yaml",

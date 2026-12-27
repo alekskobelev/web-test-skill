@@ -1507,5 +1507,81 @@ class TestSyncBugs(_TempDirTestCase):
         self.assertEqual(webtest.check_skill_root(SKILL_DIR), [])
 
 
+class TestExpertReviewFixes(_TempDirTestCase):
+    def test_redact_secrets_masks_known_token_prefixes(self):
+        raw = (
+            "ghp_1234567890abcdefghij1234567890\n"
+            "github_pat_11ABCDEFG0123456789_abcdefghijkl\n"
+            "AKIAIOSFODNN7EXAMPLE\n"
+            "sk-proj_1234567890abcdefghij\n"
+            "normal_identifier_12345"
+        )
+        redacted = webtest.redact_secrets(raw)
+        self.assertNotIn("ghp_1234567890", redacted)
+        self.assertNotIn("github_pat_11ABCDEFG", redacted)
+        self.assertNotIn("AKIAIOSFODNN7EXAMPLE", redacted)
+        self.assertNotIn("sk-proj_1234567890", redacted)
+        self.assertIn("normal_identifier_12345", redacted)
+
+    def test_sync_retries_transient_http_errors_with_backoff(self):
+        import sync as sync_mod
+        import urllib.error
+
+        run_dir = make_run(self.tmp_path)
+        webtest.main([
+            "bug", str(run_dir), "--case", "TC-001", "--title", "Flaky sync",
+            "--severity", "minor", "--priority", "P3", "--step", "Open /",
+            "--expected", "OK", "--actual", "Fail",
+        ])
+        bugs = webtest._load_bugs(run_dir)
+        attempts = {"n": 0}
+        sleeps: list[float] = []
+
+        class FakeResp:
+            status = 201
+
+            def read(self):
+                return json.dumps({"html_url": "https://github.com/o/r/issues/7", "number": 7}).encode("utf-8")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+        def fake_urlopen(req, timeout=30):
+            attempts["n"] += 1
+            if attempts["n"] < 3:
+                raise urllib.error.HTTPError(req.full_url, 503, "Service Unavailable", hdrs=None, fp=io.BytesIO(b"busy"))
+            return FakeResp()
+
+        with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "ghp_fake_retry_token"}, clear=False):
+            with mock.patch.object(sync_mod.urllib.request, "urlopen", side_effect=fake_urlopen):
+                with mock.patch.object(sync_mod.time, "sleep", side_effect=sleeps.append):
+                    results, rc = sync_mod.sync_bugs(
+                        run_dir, bugs, provider="github", target="o/r", max_retries=2, retry_delay=0.25,
+                    )
+        self.assertEqual(rc, 0)
+        self.assertEqual(attempts["n"], 3)
+        self.assertEqual(sleeps, [0.25, 0.5])
+        self.assertEqual(results[0]["status"], "synced")
+
+    def test_oss_files_dockerfile_user_and_clean_root(self):
+        for rel in (
+            "LICENSE",
+            "CHANGELOG.md",
+            "CONTRIBUTING.md",
+            "pyproject.toml",
+            "docs/examples/sample-report.md",
+            "scripts/security.py",
+            "scripts/reporting.py",
+        ):
+            self.assertTrue((SKILL_DIR / rel).is_file(), f"missing {rel}")
+        dockerfile = (SKILL_DIR / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("USER node", dockerfile)
+        self.assertIn("chown=node:node", dockerfile)
+        self.assertEqual(webtest.check_skill_root(SKILL_DIR), [])
+
+
 if __name__ == "__main__":
     unittest.main()
