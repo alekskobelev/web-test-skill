@@ -59,7 +59,7 @@ Pass sync tokens via environment variables (`GITHUB_TOKEN`, `YANDEX_TRACKER_TOKE
 The skill directory is self-contained (`SKILL.md`, `scripts/`, `references/`):
 
 - **Antigravity:** place `web-test/` in your project or user skills directory (or open it as a workspace). Describe your testing request in chat.
-- **Claude Code / Codex / Cursor / other `SKILL.md` agents:** add `web-test/` to the tool's skills folder or reference `SKILL.md` in your prompt.
+- **Claude Code / Codex / Cursor / VS Code / JetBrains AI & other agents:** add `web-test/` to the skills folder or start your prompt with `Read <path>/SKILL.md and follow it.` See the full multi-IDE matrix (including terminal-less web chats) in [docs/en/tester-guide.md](docs/en/tester-guide.md#using-the-skill-in-any-ide-or-with-any-ai-agent).
 
 ## 3-Step Quick Start
 

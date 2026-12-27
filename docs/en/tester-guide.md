@@ -39,7 +39,25 @@ Your prompt → Reconnaissance → Plan & expectations → Browser run → Bugs 
      sh scripts/setup.sh
      ```
 3. Optional speed boost (especially on Windows): install `@playwright/cli@0.1.27` globally with `-Install` / `--install`.
-4. To connect the skill in Antigravity, Claude Code, Codex, or Cursor, place `web-test/` in the skills folder (or explicitly reference `SKILL.md` in your prompt).
+### Using the Skill in Any IDE or With Any AI Agent
+
+The skill is **not tied to Antigravity or any specific model**: everything runs on Python stdlib, `@playwright/cli`, and a standard `SKILL.md`.
+
+| Scenario | Setup | How to run |
+|---|---|---|
+| **Antigravity** | Place `web-test-skill` in your project/user skills folder (or open it as a workspace) | Describe the testing request in chat — the agent reads `SKILL.md` automatically |
+| **Claude Code / Codex / Cursor** (`SKILL.md` support) | Add `web-test-skill` to the tool's skills/instructions folder | Describe your task (mention `web-test` if needed) |
+| **VS Code + Copilot / Windsurf / JetBrains AI / any agent with terminal** | Clone `web-test-skill` next to your project or open it in the IDE | Start your prompt with: `Read <path>/SKILL.md and follow it.` |
+| **Web chat without terminal access** | Attach `SKILL.md` and `references/test-design.md` | Ask for `plan.json` and commands, then execute them locally |
+
+**Standard workflow on a new machine (5 steps):**
+1. Clone the repository: `git clone https://github.com/alekskobelev/web-test-skill.git && cd web-test-skill`.
+2. Run `scripts\setup.ps1` (Windows) or `sh scripts/setup.sh` (macOS/Linux) once — or use Docker (`docker compose run --rm web-test`).
+3. Give the agent a task using a template from Section 4 (URL, scope, exclusions, test data, report language).
+4. Review the proposed plan before execution (expectations must be concrete and observable).
+5. Open `web-test-runs/.../report.md` and `evidence/screenshots/` (Section 6), then optionally export (`export-cases` / `export-bugs`), diff (`diff`), or prune (`prune`).
+
+> **Not synced via git:** `web-test-runs/` is gitignored and stays on the machine where tests ran; API tokens (`GITHUB_TOKEN`, `YANDEX_TRACKER_TOKEN`, `WEBTEST_SYNC_WEBHOOK_TOKEN`) must be configured per machine/CI; behind corporate proxies ensure access to `registry.npmjs.org` (or use Docker).
 
 ---
 
