@@ -285,3 +285,134 @@ def sync_bugs(
         _save_state(run_dir, state)
 
     return results, exit_code
+
+
+def _build_pull_request(
+    provider: str,
+    remote: dict,
+    *,
+    dry_run: bool,
+) -> tuple[str, dict[str, str]]:
+    if provider == "github":
+        url = remote.get("url", "")
+        if "github.com/" in url and "/issues/" in url:
+            repo_and_num = url.split("github.com/", 1)[1].split("?", 1)[0]
+            api_url = f"https://api.github.com/repos/{repo_and_num}"
+        else:
+            raise ValueError(f"Cannot derive GitHub API URL from {url!r}")
+        token = os.environ.get("GITHUB_TOKEN", "")
+        if not token and not dry_run:
+            raise RuntimeError("GITHUB_TOKEN environment variable is required")
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "web-test-skill",
+            "Authorization": f"Bearer {token or '***'}",
+        }
+        return api_url, headers
+
+    if provider == "yandex-tracker":
+        key = str(remote.get("key") or "").strip()
+        if not key:
+            raise ValueError("Missing Yandex Tracker issue key in meta/sync-state.json")
+        api_url = f"https://api.tracker.yandex.net/v2/issues/{key}"
+        token = os.environ.get("YANDEX_TRACKER_TOKEN", "")
+        org_id = os.environ.get("YANDEX_TRACKER_ORG_ID", "")
+        cloud_org_id = os.environ.get("YANDEX_TRACKER_CLOUD_ORG_ID", "")
+        if not dry_run:
+            if not token:
+                raise RuntimeError("YANDEX_TRACKER_TOKEN environment variable is required")
+            if not (org_id or cloud_org_id):
+                raise RuntimeError("Set YANDEX_TRACKER_ORG_ID or YANDEX_TRACKER_CLOUD_ORG_ID")
+        headers = {"Authorization": f"OAuth {token or '***'}"}
+        if org_id or (dry_run and not cloud_org_id):
+            headers["X-Org-ID"] = org_id or "<YANDEX_TRACKER_ORG_ID>"
+        else:
+            headers["X-Cloud-Org-ID"] = cloud_org_id
+        return api_url, headers
+
+    raise ValueError(f"pull-bugs does not support provider: {provider}")
+
+
+def _extract_remote_status(provider: str, parsed: dict) -> tuple[str, str | None]:
+    if provider == "github":
+        return str(parsed.get("state") or "unknown"), parsed.get("closed_at")
+    status_obj = parsed.get("status") or {}
+    status_key = status_obj.get("key") if isinstance(status_obj, dict) else str(status_obj or "unknown")
+    return str(status_key), parsed.get("resolvedAt") or parsed.get("updatedAt")
+
+
+def pull_bugs(
+    run_dir: Path,
+    *,
+    provider: str,
+    dry_run: bool = False,
+    only: set[str] | None = None,
+    redact: Callable[[str], str] = lambda s: s,
+    timeout: float = 30.0,
+    max_retries: int = 2,
+    retry_delay: float = 0.5,
+) -> tuple[list[dict], int]:
+    """Fetch remote statuses for previously synced bugs and update meta/sync-state.json."""
+    state = _load_state(run_dir)
+    provider_state = state.get(provider)
+    if not isinstance(provider_state, dict) or not provider_state:
+        return [], 0
+
+    results: list[dict] = []
+    exit_code = 0
+    changed = False
+    now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+    for bug_id in sorted(provider_state):
+        if only and bug_id not in only:
+            continue
+        remote = provider_state[bug_id]
+        try:
+            url, headers = _build_pull_request(provider, remote, dry_run=dry_run)
+        except (ValueError, RuntimeError) as exc:
+            results.append({"bug_id": bug_id, "status": "error", "error": redact(str(exc))})
+            exit_code = 1
+            continue
+
+        if dry_run:
+            results.append({
+                "bug_id": bug_id,
+                "status": "dry_run",
+                "provider": provider,
+                "url": url,
+                "headers": _redact_headers(headers),
+            })
+            continue
+
+        req = urllib.request.Request(url, headers=headers, method="GET")
+        try:
+            _code, raw_resp = _send_with_retry(
+                req, timeout=timeout, max_retries=max_retries, retry_delay=retry_delay,
+            )
+            parsed = json.loads(raw_resp) if raw_resp.strip() else {}
+            new_status, closed_at = _extract_remote_status(provider, parsed)
+            prev_status = remote.get("remote_status")
+            remote["remote_status"] = new_status
+            if closed_at:
+                remote["closed_at"] = closed_at
+            remote["last_pulled_at"] = now_iso
+            changed = True
+            results.append({
+                "bug_id": bug_id,
+                "status": "updated" if prev_status != new_status else "unchanged",
+                "from_status": prev_status,
+                "remote_status": new_status,
+                "closed_at": closed_at,
+            })
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")[:300]
+            results.append({"bug_id": bug_id, "status": "error", "error": redact(f"HTTP {exc.code}: {detail}")})
+            exit_code = 1
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            results.append({"bug_id": bug_id, "status": "error", "error": redact(str(exc))})
+            exit_code = 1
+
+    if not dry_run and changed:
+        _save_state(run_dir, state)
+
+    return results, exit_code

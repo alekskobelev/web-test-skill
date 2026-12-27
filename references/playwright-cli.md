@@ -1,5 +1,7 @@
 # Playwright CLI для web-test
 
+**Язык:** **RU** | [EN](en/playwright-cli.md)
+
 Проверено на `@playwright/cli` 0.1.27 (macOS, Chrome, viewport 1280×720) 24.12.2026; поддерживается Windows 11 (`scripts/pw.cmd`, `scripts/pw.ps1`, `scripts/pw.py`, `python <skill>/scripts/webtest.py pw`).
 Полная документация — официальные файлы репозитория [microsoft/playwright-cli](https://github.com/microsoft/playwright-cli), вложенные в этот скилл: [playwright-cli/README.md](playwright-cli/README.md) и справочники в `playwright-cli/references/` (мокинг сети, storage state, трассировка, видео, запуск Playwright-тестов). Если нужной команды здесь нет — открывай их.
 

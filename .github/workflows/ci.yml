@@ -34,6 +34,39 @@ jobs:
       - name: Run platform-neutral CI checks
         run: python -B scripts/ci_check.py
 
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install optional lint tools
+        run: pip install --quiet ruff mypy
+
+      - name: Run ruff and mypy
+        run: |
+          ruff check scripts tests
+          mypy scripts
+
+  docker-build:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'Dockerfile')
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build Docker image
+        run: docker build -t web-test-skill:ci .
+
+      - name: Smoke check doctor inside container
+        run: docker run --rm web-test-skill:ci python3 -B scripts/webtest.py --help
+
   browser-smoke:
     if: github.event_name == 'schedule' || inputs.browser_smoke == true
     runs-on: ubuntu-latest

@@ -1,5 +1,7 @@
 # SauceDemo (https://www.saucedemo.com/) — досье
 
+**Язык:** **RU** | [EN](en/saucedemo.md)
+
 Проверено 24.12.2026: playwright-cli 0.1.27, Chrome, viewport 1280×720.
 Демо-магазин Swag Labs: логин → каталог → корзина → оформление заказа.
 

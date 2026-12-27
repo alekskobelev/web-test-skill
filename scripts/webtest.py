@@ -13,6 +13,7 @@ in a run directory and renders the final report from them.
     python webtest.py export-cases RUN --format testit-csv [--out FILE]
     python webtest.py export-bugs RUN --format tracker-md|github-md [--out FILE]
     python webtest.py sync-bugs RUN --provider github|yandex-tracker|webhook [--target T] [--dry-run] [--force] [--only B-001,...]
+    python webtest.py pull-bugs RUN [--provider github|yandex-tracker] [--dry-run] [--only B-001,...]
     python webtest.py prune RUN [--keep-failed-only] [--dry-run]
     python webtest.py diff RUN_A RUN_B [--format md|json] [--out FILE] [--fail-on-regression]
     python webtest.py doctor
@@ -39,12 +40,42 @@ from urllib.parse import urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True  # keeps the skill folder free of __pycache__ on every run
 import case_structure as cs  # noqa: E402
+from quality import (  # noqa: E402, F401
+    ALLOWED_EVIDENCE_DIRS,
+    ALLOWED_RUN_ENTRIES,
+    ALLOWED_SKILL_ROOT_ENTRIES,
+    DOSSIER_MAX_AGE_DAYS,
+    EVIDENCE_SUBDIRS,
+    IMAGE_EXTENSIONS,
+    VAGUE_EXPECTED_PATTERNS,
+    check_dossier_freshness as _q_check_dossier_freshness,
+    check_skill_root as _q_check_skill_root,
+    collect_warnings as _q_collect_warnings,
+    missing_evidence as _missing_evidence,
+    validate_run,
+)
 from reporting import (  # noqa: E402, F401
-    LABELS, STATUS_LABELS, SUMMARY_KEYS,
-    _cell, _one_line, _link, _compute_metrics,
-    _render_bug_export, _bug_match_key,
-    compute_run_diff_data, render_diff_md,
-    render_report, render_json_report, render_junit_report,
+    LABELS,
+    STATUS_LABELS,
+    SUMMARY_KEYS,
+    _bug_match_key,
+    _cell,
+    _compute_metrics,
+    _link,
+    _one_line,
+    _render_bug_export,
+    compute_run_diff_data,
+    render_diff_md,
+    render_json_report,
+    render_junit_report,
+    render_report,
+)
+from runner import (  # noqa: E402, F401
+    _has_session_flag,
+    _is_log_command,
+    _resolve_save_log,
+    cmd_batch,
+    cmd_prune,
 )
 from security import filter_noise_lines, redact_secrets  # noqa: E402, F401
 
@@ -54,37 +85,20 @@ SKILL_DIR = Path(__file__).resolve().parents[1]
 # Handed to `pw open --config=...` so that auto-named snapshots and console logs land in the
 # run directory and the printed file links are absolute.
 CLI_CONFIG = {"outputDir": "raw", "filePaths": "absolute"}
-
-ALLOWED_RUN_ENTRIES = frozenset({
-    "plan.json", "report.md", "report.json", "report.junit.xml", "diff.md", "diff.json",
-    "observations.md", "meta", "results", "bugs", "evidence", "raw", "exports",
-})
-ALLOWED_EVIDENCE_DIRS = frozenset({"screenshots", "snapshots", "logs"})
-ALLOWED_SKILL_ROOT_ENTRIES = frozenset({
-    "SKILL.md", "README.md", "README.en.md", "LICENSE", "CHANGELOG.md", "CONTRIBUTING.md", "pyproject.toml", ".git", ".gitattributes", ".gitignore", ".dockerignore",
-    ".github", ".gitlab-ci.yml", "Jenkinsfile", "Dockerfile", "docker-compose.yml",
-    "docs", "evals", "references", "scripts", "tests", "web-test-runs",
-})
 MIN_NODE_MAJOR = 22
 RECOMMENDED_NODE_MAJOR = 26
-EVIDENCE_SUBDIRS = ("screenshots", "snapshots", "logs")
-IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".webp"})
-DOSSIER_MAX_AGE_DAYS = 90
-VAGUE_EXPECTED_PATTERNS = (
-    "работает корректно",
-    "работает нормально",
-    "всё ок",
-    "все ок",
-    "без ошибок",
-    "работает как ожидалось",
-    "works correctly",
-    "works fine",
-    "no errors",
-    "looks good",
-    "as expected",
-)
-_DOSSIER_DATE_RE = re.compile(r"Проверено\s+(\d{2})\.(\d{2})\.(\d{4})")
 
+
+
+
+def check_dossier_freshness(skill_dir: Path = SKILL_DIR, max_age_days: int = DOSSIER_MAX_AGE_DAYS, today: datetime.date | None = None) -> list[str]:
+    return _q_check_dossier_freshness(skill_dir, max_age_days=max_age_days, today=today)
+
+def collect_warnings(run_dir: Path, state: dict, *, skill_dir: Path = SKILL_DIR, today: datetime.date | None = None) -> list[str]:
+    return _q_collect_warnings(run_dir, state, skill_dir=skill_dir, today=today)
+
+def check_skill_root(skill_dir: Path = SKILL_DIR) -> list[str]:
+    return _q_check_skill_root(skill_dir)
 
 
 def _format_environment(environment: object) -> str:
@@ -94,78 +108,6 @@ def _format_environment(environment: object) -> str:
         return environment.strip()
     return ""
 
-
-def check_dossier_freshness(
-    skill_dir: Path = SKILL_DIR,
-    max_age_days: int = DOSSIER_MAX_AGE_DAYS,
-    today: datetime.date | None = None,
-) -> list[str]:
-    """Warn when a site dossier in references/*.md has a verification date older than max_age_days."""
-    refs_dir = skill_dir / "references"
-    if not refs_dir.is_dir():
-        return []
-    current = today or datetime.date.today()
-    warnings: list[str] = []
-    for path in sorted(refs_dir.glob("*.md")):
-        try:
-            text = path.read_text(encoding="utf-8")
-        except OSError:
-            continue
-        match = _DOSSIER_DATE_RE.search(text)
-        if not match:
-            continue
-        day, month, year = (int(group) for group in match.groups())
-        try:
-            verified = datetime.date(year, month, day)
-        except ValueError:
-            continue
-        age = (current - verified).days
-        if age > max_age_days:
-            warnings.append(
-                f"references/{path.name}: dossier last verified {verified.isoformat()} "
-                f"({age} days ago > {max_age_days} days)"
-            )
-    return warnings
-
-
-def collect_warnings(
-    run_dir: Path,
-    state: dict,
-    *,
-    skill_dir: Path = SKILL_DIR,
-    today: datetime.date | None = None,
-) -> list[str]:
-    """Return non-blocking QA quality warnings for plan, results, and referenced dossiers."""
-    warnings: list[str] = []
-    plan = state.get("plan") or {}
-    for case in plan.get("cases") or []:
-        if not isinstance(case, dict):
-            continue
-        cid = case.get("id", "?")
-        expected = case.get("expected")
-        if isinstance(expected, str):
-            low = expected.strip().lower()
-            for phrase in VAGUE_EXPECTED_PATTERNS:
-                if phrase in low:
-                    warnings.append(
-                        f"{cid}: expected contains vague phrase {phrase!r} — specify observable URL/text/numbers"
-                    )
-                    break
-            if expected.count(";") >= 3 or len(expected) > 220:
-                warnings.append(
-                    f"{cid}: expected may combine multiple checks (atomicity) — consider splitting into separate cases"
-                )
-    for case_id, result in sorted((state.get("results") or {}).items()):
-        if result.get("status") != "passed":
-            continue
-        ev_list = result.get("evidence") or []
-        has_image = any(Path(item).suffix.lower() in IMAGE_EXTENSIONS for item in ev_list)
-        if ev_list and not has_image:
-            warnings.append(
-                f"results/{case_id}.json: passed case has no screenshot image ({', '.join(IMAGE_EXTENSIONS)})"
-            )
-    warnings += check_dossier_freshness(skill_dir=skill_dir, today=today)
-    return warnings
 
 
 def _configure_stdio() -> None:
@@ -259,99 +201,6 @@ def _store_evidence(run_dir: Path, paths) -> tuple[list[str], list[str]]:
             stored.append(str(resolved))
     return stored, errors
 
-
-def _missing_evidence(run_dir: Path, paths, where: str) -> list[str]:
-    errors = []
-    for item in paths or []:
-        target = Path(item)
-        if not target.is_absolute():
-            target = run_dir / target
-        if not target.is_file():
-            errors.append(f"{where}: evidence file not found: {item}")
-    return errors
-
-
-def check_skill_root(skill_dir: Path = SKILL_DIR) -> list[str]:
-    """Return errors if unexpected files or bytecode caches pollute the skill root."""
-    errors: list[str] = []
-    if not skill_dir.is_dir():
-        return [f"skill root not found: {skill_dir}"]
-    for entry in sorted(skill_dir.iterdir(), key=lambda p: p.name):
-        if entry.name not in ALLOWED_SKILL_ROOT_ENTRIES:
-            errors.append(f"skill root: unexpected entry {entry.name!r}")
-    for sub in ("scripts", "tests"):
-        cache = skill_dir / sub / "__pycache__"
-        if cache.exists():
-            errors.append(f"skill root: unexpected bytecode cache {sub}/__pycache__")
-    return errors
-
-
-def validate_run(run_dir: Path) -> dict:
-    """Load a run directory and check everything the report relies on."""
-    state = {"plan": None, "results": {}, "bugs": {}, "errors": []}
-    errors = state["errors"]
-    run_dir = Path(run_dir)
-    if run_dir.is_dir():
-        for entry in sorted(run_dir.iterdir(), key=lambda p: p.name):
-            if entry.name not in ALLOWED_RUN_ENTRIES:
-                errors.append(
-                    f"run dir: unexpected entry {entry.name!r} "
-                    f"(allowed: {', '.join(sorted(ALLOWED_RUN_ENTRIES))})"
-                )
-        evidence_dir = run_dir / "evidence"
-        if evidence_dir.is_dir():
-            for entry in sorted(evidence_dir.iterdir(), key=lambda p: p.name):
-                if not entry.is_dir() or entry.name not in ALLOWED_EVIDENCE_DIRS:
-                    errors.append(
-                        f"evidence/: unexpected entry {entry.name!r} "
-                        "(sort files into evidence/screenshots/, evidence/snapshots/, or evidence/logs/)"
-                    )
-    plan, plan_errors = _load_plan(run_dir)
-    errors += plan_errors
-    if errors and state["plan"] is None and plan_errors:
-        return state
-    state["plan"] = plan
-    errors += cs.validate_plan(plan)
-    case_ids = set(_case_ids(plan))
-    for path in sorted((run_dir / "results").glob("*.json")):
-        result, load_errors = cs.load_json(path)
-        errors += [f"results/{path.name}: {error}" for error in load_errors]
-        if not isinstance(result, dict):
-            continue
-        errors += [f"results/{path.name}: {error}" for error in cs.validate_result(result)]
-        case_id = result.get("case_id")
-        if path.stem != case_id:
-            errors.append(f"results/{path.name}: file name does not match case_id {case_id!r}")
-        state["results"][case_id] = result
-    for path in sorted((run_dir / "bugs").glob("*.json")):
-        bug, load_errors = cs.load_json(path)
-        errors += [f"bugs/{path.name}: {error}" for error in load_errors]
-        if not isinstance(bug, dict):
-            continue
-        errors += [f"bugs/{path.name}: {error}" for error in cs.validate_bug(bug)]
-        state["bugs"][bug.get("id")] = bug
-    for case_id, result in state["results"].items():
-        if case_id not in case_ids:
-            errors.append(f"results/{case_id}.json: case is not in plan.json")
-        if result.get("status") in ("passed", "failed") and not result.get("evidence"):
-            errors.append(
-                f"results/{case_id}.json: no evidence — a passed or failed case needs at least a screenshot"
-            )
-        for bug_id in result.get("bug_ids") or []:
-            if bug_id not in state["bugs"]:
-                errors.append(
-                    f"results/{case_id}.json: bug {bug_id} is not in bugs/ — create it with `webtest.py bug`"
-                )
-        errors += _missing_evidence(run_dir, result.get("evidence"), f"results/{case_id}.json")
-    for bug_id, bug in state["bugs"].items():
-        case_id = bug.get("case_id")
-        if case_id and case_id not in case_ids:
-            errors.append(f"bugs/{bug_id}.json: case {case_id} is not in plan.json")
-        result = state["results"].get(case_id) if case_id else None
-        if result and result.get("status") == "failed" and bug_id not in result.get("bug_ids", []):
-            errors.append(f"bugs/{bug_id}.json: {case_id} is failed but does not link this bug back")
-        errors += _missing_evidence(run_dir, bug.get("evidence"), f"bugs/{bug_id}.json")
-    return state
 
 
 def _progress(plan: dict, results: dict) -> str:
@@ -538,248 +387,6 @@ def cmd_status(args) -> int:
     print(_progress(plan, results) + f", bugs: {len(bugs)}")
     return 0
 
-
-def _has_session_flag(cmd_args: list[str]) -> bool:
-    for token in cmd_args:
-        if token == "-s" or token == "--session" or token.startswith("-s=") or token.startswith("--session="):
-            return True
-    return False
-
-
-def _is_log_command(step_args: list[str]) -> bool:
-    """Return True if step_args invokes playwright-cli's console or requests subcommand."""
-    skip_next = False
-    for token in step_args:
-        if skip_next:
-            skip_next = False
-            continue
-        if token in ("-s", "--session", "--config"):
-            skip_next = True
-            continue
-        if token.startswith("-"):
-            continue
-        return token in ("console", "requests")
-    return False
-
-
-def _resolve_save_log(run_dir: Path, rel_path: str) -> Path:
-    """Resolve a relative save_log path strictly under <run_dir>/evidence/logs/."""
-    if not isinstance(rel_path, str) or not rel_path.strip():
-        raise ValueError("save_log must be a non-empty relative path")
-    raw = rel_path.strip()
-    if Path(raw).is_absolute() or re.match(r"^[A-Za-z]:", raw):
-        raise ValueError(f"save_log must be relative (got {rel_path!r})")
-    parts = Path(raw.replace("\\", "/")).parts
-    if ".." in parts:
-        raise ValueError(f"save_log must not contain '..' traversal (got {rel_path!r})")
-    logs_root = (run_dir / "evidence" / "logs").resolve()
-    if len(parts) >= 2 and parts[0] == "evidence" and parts[1] == "logs":
-        target = (run_dir / Path(*parts)).resolve()
-    else:
-        target = (logs_root / Path(*parts)).resolve()
-    try:
-        target.relative_to(logs_root)
-    except ValueError:
-        raise ValueError(f"save_log escapes evidence/logs/: {rel_path!r}")
-    if target == logs_root:
-        raise ValueError(f"save_log must name a file inside evidence/logs/: {rel_path!r}")
-    return target
-
-
-def cmd_batch(args) -> int:
-    """Execute a JSON list of playwright-cli steps in one process with cwd=<run_dir>/raw."""
-    run_dir = Path(args.run).resolve()
-    raw_dir = run_dir / "raw"
-    if not run_dir.is_dir():
-        return _fail(f"run directory not found: {run_dir}", usage=True)
-    raw_dir.mkdir(parents=True, exist_ok=True)
-
-    try:
-        payload = sys.stdin.read() if args.steps == "-" else Path(args.steps).read_text(encoding="utf-8")
-        steps = json.loads(payload)
-    except (OSError, ValueError) as exc:
-        return _fail(f"cannot read batch steps JSON: {exc}", usage=True)
-
-    if not isinstance(steps, list):
-        return _fail("batch steps JSON must be a list of command arrays or {id?, args, raw?} objects", usage=True)
-
-    plan, _ = _load_plan(run_dir)
-    ignore_hosts = plan.get("ignore_hosts") if isinstance(plan.get("ignore_hosts"), list) else []
-    ignore_console_patterns = (
-        plan.get("ignore_console_patterns")
-        if isinstance(plan.get("ignore_console_patterns"), list)
-        else []
-    )
-    has_noise_rules = bool(ignore_hosts or ignore_console_patterns)
-
-    try:
-        import pw
-    except ImportError as exc:
-        return _fail(f"cannot import scripts/pw.py: {exc}")
-
-    session_flag = f"-s={args.session}"
-    results: list[dict] = []
-    failed = False
-
-    try:
-        for idx, step in enumerate(steps, 1):
-            step_id = f"step-{idx:02d}"
-            raw_mode = False
-            expect_contains = None
-            expect_regex = None
-            save_log_target: Path | None = None
-            filter_noise_flag: bool | None = None
-            if isinstance(step, list) and all(isinstance(item, str) for item in step):
-                step_args = list(step)
-            elif isinstance(step, dict) and isinstance(step.get("args"), list) and all(
-                isinstance(item, str) for item in step["args"]
-            ):
-                step_id = str(step.get("id") or step_id)
-                step_args = list(step["args"])
-                raw_mode = bool(step.get("raw", False))
-                if "expect_contains" in step and step["expect_contains"] is not None:
-                    ec = step["expect_contains"]
-                    if not (isinstance(ec, str) or (isinstance(ec, list) and all(isinstance(x, str) for x in ec))):
-                        return _fail(f"batch step {idx}: expect_contains must be str or list[str]", usage=True)
-                    expect_contains = ec
-                if "expect_regex" in step and step["expect_regex"] is not None:
-                    er = step["expect_regex"]
-                    if not isinstance(er, str):
-                        return _fail(f"batch step {idx}: expect_regex must be str", usage=True)
-                    expect_regex = er
-                if "save_log" in step and step["save_log"] is not None:
-                    try:
-                        save_log_target = _resolve_save_log(run_dir, step["save_log"])
-                    except ValueError as exc:
-                        return _fail(f"batch step {idx}: {exc}", usage=True)
-                if "filter_noise" in step and step["filter_noise"] is not None:
-                    filter_noise_flag = bool(step["filter_noise"])
-            else:
-                return _fail(f"batch step {idx}: expected list[str] or {{id?, args: list[str], raw?}}", usage=True)
-
-            full_args = list(step_args)
-            if not _has_session_flag(full_args):
-                full_args.insert(0, session_flag)
-            if raw_mode and "--raw" not in full_args:
-                full_args.insert(1 if full_args[0].startswith("-s") else 0, "--raw")
-
-            should_filter = (
-                filter_noise_flag
-                if filter_noise_flag is not None
-                else (has_noise_rules and _is_log_command(step_args))
-            )
-
-            try:
-                proc = pw.run_cli(full_args, cwd=raw_dir, capture_output=True, timeout=args.timeout)
-                stdout_text = redact_secrets(proc.stdout.strip())
-                stderr_text = redact_secrets(proc.stderr.strip())
-                returncode = proc.returncode
-            except (FileNotFoundError, OSError, subprocess.SubprocessError) as exc:
-                stdout_text = ""
-                stderr_text = redact_secrets(str(exc))
-                returncode = 1
-
-            removed_count = 0
-            if should_filter and has_noise_rules and stdout_text:
-                stdout_text, removed_count = filter_noise_lines(
-                    stdout_text, ignore_hosts, ignore_console_patterns,
-                )
-
-            entry: dict = {
-                "id": step_id,
-                "args": step_args,
-                "returncode": returncode,
-                "stdout": stdout_text,
-                "stderr": stderr_text,
-            }
-            if removed_count > 0:
-                entry["filtered_lines"] = removed_count
-
-            if save_log_target is not None:
-                save_log_target.parent.mkdir(parents=True, exist_ok=True)
-                log_body = stdout_text
-                if stderr_text:
-                    log_body = f"{log_body}\n\n[stderr]\n{stderr_text}" if log_body else stderr_text
-                save_log_target.write_text(log_body + ("\n" if log_body else ""), encoding="utf-8")
-                entry["log_file"] = save_log_target.relative_to(run_dir).as_posix()
-
-            assertion_errors: list[str] = []
-            if expect_contains is not None or expect_regex is not None:
-                if expect_contains is not None:
-                    needles = [expect_contains] if isinstance(expect_contains, str) else list(expect_contains)
-                    for needle in needles:
-                        if needle not in stdout_text:
-                            assertion_errors.append(f"expected stdout to contain {needle!r}")
-                if expect_regex is not None:
-                    try:
-                        if re.search(expect_regex, stdout_text) is None:
-                            assertion_errors.append(f"expected stdout to match regex {expect_regex!r}")
-                    except re.error as exc:
-                        assertion_errors.append(f"invalid expect_regex {expect_regex!r}: {exc}")
-                entry["assertions"] = {"passed": not assertion_errors, "errors": assertion_errors}
-
-            results.append(entry)
-            if entry["returncode"] != 0 or assertion_errors:
-                failed = True
-                if args.stop_on_error:
-                    break
-    finally:
-        if not args.keep_open:
-            try:
-                pw.run_cli([session_flag, "close"], cwd=raw_dir, capture_output=True, timeout=30)
-            except (FileNotFoundError, OSError, subprocess.SubprocessError):
-                pass
-
-    rendered = json.dumps(results, ensure_ascii=False, indent=2) + "\n"
-    if args.out:
-        out_path = Path(args.out)
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(rendered, encoding="utf-8")
-        print(out_path.resolve())
-    else:
-        print(rendered, end="")
-    return 1 if failed else 0
-
-
-def cmd_prune(args) -> int:
-    """Remove temporary files inside <run_dir>/raw/ according to retention flags."""
-    run_dir = Path(args.run)
-    if not run_dir.is_dir():
-        return _fail(f"run directory not found: {run_dir}", usage=True)
-    raw_dir = run_dir / "raw"
-    if not raw_dir.is_dir():
-        print("raw/ is empty (0 file(s), 0 bytes)")
-        return 0
-    if args.keep_failed_only:
-        results = _load_results(run_dir)
-        flagged = sorted(
-            cid for cid, res in results.items()
-            if res.get("status") in ("failed", "blocked")
-        )
-        if flagged:
-            print(f"kept raw/: run has failed/blocked cases ({', '.join(flagged)})")
-            return 0
-    entries = [p for p in raw_dir.rglob("*") if p.is_file() or p.is_symlink()]
-    total_bytes = 0
-    for p in entries:
-        try:
-            total_bytes += p.lstat().st_size
-        except OSError:
-            pass
-    if args.dry_run:
-        print(f"dry-run: would remove {len(entries)} file(s) ({total_bytes} bytes) from raw/")
-        return 0
-    removed = 0
-    for p in entries:
-        p.unlink()
-        removed += 1
-    for sub in sorted((p for p in raw_dir.rglob("*") if p.is_dir() and not p.is_symlink()), key=lambda p: len(p.parts), reverse=True):
-        try:
-            sub.rmdir()
-        except OSError:
-            pass
-    print(f"pruned {removed} file(s) ({total_bytes} bytes) from raw/")
-    return 0
 
 
 def cmd_validate(args) -> int:
@@ -1093,6 +700,24 @@ def cmd_sync_bugs(args) -> int:
     return code
 
 
+def cmd_pull_bugs(args) -> int:
+    run_dir = Path(args.run)
+    try:
+        import sync as sync_mod
+    except ImportError as exc:
+        return _fail(f"cannot import scripts/sync.py: {exc}")
+    only = {item.strip() for item in args.only.split(",") if item.strip()} if args.only else None
+    results, code = sync_mod.pull_bugs(
+        run_dir,
+        provider=args.provider,
+        dry_run=args.dry_run,
+        only=only,
+        redact=redact_secrets,
+    )
+    print(json.dumps(results, ensure_ascii=False, indent=2))
+    return code
+
+
 def _infer_pw_cwd(pw_args: list[str]) -> tuple[list[str], Path | None]:
     """Strip optional `--run <dir>` before forwarding, or infer `<run_dir>/raw` from `--config`."""
     args = list(pw_args)
@@ -1226,6 +851,16 @@ def main(argv=None) -> int:
     sync_bugs_cmd.add_argument("--force", action="store_true", help="re-send bugs already recorded in meta/sync-state.json")
     sync_bugs_cmd.add_argument("--only", help="comma-separated bug ids to sync (e.g. B-001,B-002)")
     sync_bugs_cmd.set_defaults(func=cmd_sync_bugs)
+
+    pull_bugs_cmd = commands.add_parser(
+        "pull-bugs",
+        help="pull remote statuses for synced bugs from GitHub Issues or Yandex Tracker",
+    )
+    pull_bugs_cmd.add_argument("run")
+    pull_bugs_cmd.add_argument("--provider", choices=("github", "yandex-tracker"), required=True)
+    pull_bugs_cmd.add_argument("--dry-run", action="store_true", help="preview GET requests without calling the API")
+    pull_bugs_cmd.add_argument("--only", help="comma-separated bug ids to pull (e.g. B-001,B-002)")
+    pull_bugs_cmd.set_defaults(func=cmd_pull_bugs)
 
     prune = commands.add_parser("prune", help="remove temporary files from <run>/raw/")
     prune.add_argument("run")

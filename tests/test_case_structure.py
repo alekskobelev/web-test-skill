@@ -1583,5 +1583,126 @@ class TestExpertReviewFixes(_TempDirTestCase):
         self.assertEqual(webtest.check_skill_root(SKILL_DIR), [])
 
 
+class TestFinalWave(_TempDirTestCase):
+    def test_eval_judge_dry_run_and_mocked_verdict(self):
+        import eval_judge
+
+        evals = eval_judge.load_evals(SKILL_DIR / "evals" / "evals.json")
+        self.assertGreaterEqual(len(evals), 16)
+        dry_res, dry_rc = eval_judge.evaluate_all(evals, {"1": "Sample output"}, dry_run=True, only={1})
+        self.assertEqual(dry_rc, 0)
+        self.assertEqual(dry_res[0]["status"], "dry_run")
+        self.assertIn("Sample output", dry_res[0]["prompt"])
+
+        # Missing API key returns error without hitting network
+        err_res, err_rc = eval_judge.evaluate_all(evals, {"1": "Sample output"}, api_key="", only={1})
+        self.assertEqual(err_rc, 1)
+        self.assertEqual(err_res[0]["status"], "error")
+
+        class FakeResp:
+            def read(self):
+                return json.dumps({
+                    "choices": [{
+                        "message": {
+                            "content": json.dumps({
+                                "passed": True,
+                                "score": 95,
+                                "summary": "All rubric items met",
+                                "criteria": [],
+                            })
+                        }
+                    }]
+                }).encode("utf-8")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+        with mock.patch.object(eval_judge.urllib.request, "urlopen", return_value=FakeResp()):
+            ok_res, ok_rc = eval_judge.evaluate_all(evals, {"1": "Sample output"}, api_key="sk-fake", only={1})
+        self.assertEqual(ok_rc, 0)
+        self.assertEqual(ok_res[0]["status"], "passed")
+        self.assertEqual(ok_res[0]["score"], 95)
+        self.assertIn("All rubric items met", eval_judge.render_markdown(ok_res))
+
+    def test_pull_bugs_dry_run_and_state_update(self):
+        import sync as sync_mod
+
+        run_dir = make_run(self.tmp_path)
+        sync_state = run_dir / "meta" / "sync-state.json"
+        sync_state.write_text(
+            json.dumps({
+                "github": {
+                    "B-001": {"url": "https://github.com/org/repo/issues/42", "key": 42, "status_code": 201}
+                }
+            }),
+            encoding="utf-8",
+        )
+        with mock.patch.object(sync_mod.urllib.request, "urlopen", side_effect=AssertionError("no network in dry-run")):
+            out_dry = io.StringIO()
+            with contextlib.redirect_stdout(out_dry):
+                rc_dry = webtest.main(["pull-bugs", str(run_dir), "--provider", "github", "--dry-run"])
+        self.assertEqual(rc_dry, 0)
+        self.assertEqual(json.loads(out_dry.getvalue())[0]["status"], "dry_run")
+
+        class FakeResp:
+            status = 200
+
+            def read(self):
+                return json.dumps({"state": "closed", "closed_at": "2026-12-27T12:00:00Z"}).encode("utf-8")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+        with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "ghp_fake_pull"}, clear=False):
+            with mock.patch.object(sync_mod.urllib.request, "urlopen", return_value=FakeResp()):
+                out1 = io.StringIO()
+                with contextlib.redirect_stdout(out1):
+                    rc1 = webtest.main(["pull-bugs", str(run_dir), "--provider", "github"])
+                out2 = io.StringIO()
+                with contextlib.redirect_stdout(out2):
+                    rc2 = webtest.main(["pull-bugs", str(run_dir), "--provider", "github"])
+        self.assertEqual(rc1, 0)
+        self.assertEqual(rc2, 0)
+        self.assertEqual(json.loads(out1.getvalue())[0]["status"], "updated")
+        self.assertEqual(json.loads(out2.getvalue())[0]["status"], "unchanged")
+        saved = json.loads(sync_state.read_text(encoding="utf-8"))
+        self.assertEqual(saved["github"]["B-001"]["remote_status"], "closed")
+        self.assertEqual(saved["github"]["B-001"]["closed_at"], "2026-12-27T12:00:00Z")
+
+    def test_dockerfile_pinned_digest_ci_jobs_and_en_references(self):
+        dockerfile = (SKILL_DIR / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("node:26-bookworm-slim@sha256:", dockerfile)
+
+        ci_yml = (SKILL_DIR / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("lint:", ci_yml)
+        self.assertIn("docker-build:", ci_yml)
+
+        for rel in (
+            "docs/en/SKILL.en.md",
+            "references/en/test-design.md",
+            "references/en/artifacts.md",
+            "references/en/playwright-cli.md",
+            "references/en/saucedemo.md",
+            "scripts/quality.py",
+            "scripts/runner.py",
+            "scripts/eval_judge.py",
+        ):
+            self.assertTrue((SKILL_DIR / rel).is_file(), f"missing {rel}")
+
+        # Ensure only one canonical SKILL.md exists in the repository (prevent agent discovery confusion).
+        skill_files = [
+            p.relative_to(SKILL_DIR).as_posix()
+            for p in SKILL_DIR.rglob("SKILL.md")
+            if "web-test-runs" not in p.parts
+        ]
+        self.assertEqual(skill_files, ["SKILL.md"])
+
+
 if __name__ == "__main__":
     unittest.main()

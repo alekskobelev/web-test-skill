@@ -42,6 +42,7 @@ LF_GLOBS = (
     "docs/en/*.md",
     "docs/examples/*.md",
     "references/*.md",
+    "references/en/*.md",
     "*.yml",
     "*.yaml",
     ".github/workflows/*.yml",
@@ -191,12 +192,33 @@ def run_browser_smoke(skill_dir: Path = SKILL_DIR) -> int:
             thread.join(timeout=5)
 
 
+def run_optional_linters(skill_dir: Path = SKILL_DIR) -> int:
+    """Run ruff / mypy if installed on PATH; skip gracefully when absent."""
+    import shutil
+
+    failed = False
+    for tool, args in (("ruff", ["check", "scripts", "tests"]), ("mypy", ["scripts"])):
+        exe = shutil.which(tool)
+        if not exe:
+            print(f"[skip] {tool} not installed")
+            continue
+        proc = subprocess.run([exe, *args], cwd=str(skill_dir))
+        if proc.returncode != 0:
+            failed = True
+    return 1 if failed else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Platform-neutral CI checks for web-test.")
     parser.add_argument(
         "--browser-smoke",
         action="store_true",
         help="also run a real headless Chrome smoke test against a local HTML fixture",
+    )
+    parser.add_argument(
+        "--lint",
+        action="store_true",
+        help="run ruff/mypy when installed on PATH",
     )
     parser.add_argument(
         "--skip-tests",
@@ -208,6 +230,10 @@ def main(argv: list[str] | None = None) -> int:
     failed = False
     if not args.skip_tests:
         if run_unit_tests(SKILL_DIR) != 0:
+            failed = True
+
+    if args.lint:
+        if run_optional_linters(SKILL_DIR) != 0:
             failed = True
 
     errors = check_root(SKILL_DIR) + check_line_endings(SKILL_DIR)
