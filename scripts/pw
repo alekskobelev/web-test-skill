@@ -1,0 +1,14 @@
+#!/bin/sh
+# Runs playwright-cli for the web-test skill.
+# Prefers an installed `playwright-cli` (or $PLAYWRIGHT_CLI_BIN), otherwise falls back to
+# the pinned npm package through npx — no global install and no sudo needed.
+# Verified against @playwright/cli 0.1.27 — https://github.com/microsoft/playwright-cli
+PINNED="@playwright/cli@0.1.27"
+
+if [ -n "$PLAYWRIGHT_CLI_BIN" ]; then
+  exec "$PLAYWRIGHT_CLI_BIN" "$@"
+fi
+if command -v playwright-cli >/dev/null 2>&1; then
+  exec playwright-cli "$@"
+fi
+exec npx --yes "$PINNED" "$@"

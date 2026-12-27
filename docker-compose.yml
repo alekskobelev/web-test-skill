@@ -1,0 +1,16 @@
+services:
+  web-test:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      WEBTEST_RUNS_DIR: /app/web-test-runs
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      YANDEX_TRACKER_TOKEN: ${YANDEX_TRACKER_TOKEN:-}
+      YANDEX_TRACKER_ORG_ID: ${YANDEX_TRACKER_ORG_ID:-}
+      YANDEX_TRACKER_CLOUD_ORG_ID: ${YANDEX_TRACKER_CLOUD_ORG_ID:-}
+      WEBTEST_SYNC_WEBHOOK_URL: ${WEBTEST_SYNC_WEBHOOK_URL:-}
+      WEBTEST_SYNC_WEBHOOK_TOKEN: ${WEBTEST_SYNC_WEBHOOK_TOKEN:-}
+    volumes:
+      - ./web-test-runs:/app/web-test-runs
+    command: ["python3", "-B", "scripts/webtest.py", "doctor"]

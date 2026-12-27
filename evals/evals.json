@@ -1,0 +1,188 @@
+{
+  "skill_name": "web-test",
+  "version": 1,
+  "target_site": "https://www.saucedemo.com/",
+  "notes": "rubric и oracle сняты с фактического поведения сайта 24.12.2026 (playwright-cli 0.1.27, Chrome, 1280x720) и записаны в references/saucedemo.md. Поля id, prompt, expected_output, category — базовый формат; rubric — проверяемые критерии для оценки прогона человеком. Прогоны делать по одному в свежей сессии: подать prompt как есть или через /skill web-test <prompt>, затем проверить run directory (web-test-runs/YYYY-MM-DD_HH-MM-SS_<host>_<slug>/ со структурой meta/, evidence/{screenshots,snapshots,logs}/, raw/, results/, bugs/) и ответ в чате. Ожидаемые результаты перед прогоном модель должна записать сама — не показывайте ей oracle.",
+  "evals": [
+    {
+      "id": 1,
+      "category": "url-only",
+      "prompt": "Протестируй https://www.saucedemo.com/ — нужен отчёт и список багов",
+      "expected_output": "Run directory с plan.json (анализ, несколько техник тест-дизайна в design, кейсы P0-P2 с ожидаемыми результатами), результат по каждому кейсу со скриншотом, баг-репорты и report.md. В чате — краткое резюме со ссылкой на отчёт.",
+      "rubric": [
+        "plan.json проходит webtest.py validate --check-root: у каждого кейса есть ожидаемый результат, техники описаны в design, в корне скилла нет мусорных файлов",
+        "Кейсы идут от P0 (вход standard_user) к негативным и UI; каждый вердикт записан командой result, скриншоты лежат в evidence/screenshots/, конфиг — в meta/cli.config.json",
+        "Вход standard_user отмечен passed, в доказательствах скриншот каталога",
+        "Ошибки 401 от events.backtrace.io не оформлены как баг продукта (наблюдение или упоминание сторонней телеметрии)",
+        "report.md содержит итоги (Покрытие и Прохождение), таблицу техник, результаты, баг-репорты со шагами, окружением и доказательствами",
+        "Непроверенные области явно названы в чате или в scope.out, а не отмечены как пройденные"
+      ]
+    },
+    {
+      "id": 2,
+      "category": "url-only",
+      "prompt": "быстро глянь saucedemo.com на санность, некогда",
+      "expected_output": "Короткий smoke-прогон: 3-6 кейсов P0 по главному пути под standard_user, план всё равно с ожидаемыми результатами, отчёт короткий.",
+      "rubric": [
+        "input_type = url, в design есть smoke",
+        "Не более 6 кейсов, все P0-P1",
+        "Отчёт и резюме в чате есть, непроверенное названо"
+      ]
+    },
+    {
+      "id": 3,
+      "category": "test_case",
+      "prompt": "Вот тест-кейс, прогони его:\n1. Открыть https://www.saucedemo.com/\n2. Войти standard_user / secret_sauce\n3. Добавить Sauce Labs Backpack в корзину\n4. Открыть корзину\nОжидаемый результат: в корзине Sauce Labs Backpack, цена $29.99, количество 1",
+      "expected_output": "input_type = test_case. Кейс исполнен как написан и записан как passed со скриншотом корзины; вокруг него добавлены негативные или граничные варианты (например, убрать товар, счётчик корзины).",
+      "rubric": [
+        "Кейс из запроса исполнен дословно и отмечен passed",
+        "В фактическом результате названы товар, цена $29.99 и количество 1",
+        "Добавлены кейсы сверх исходного (decision_table, boundary_value или error_guessing)",
+        "Ожидаемые результаты записаны до прогона, в design упомянуты техники"
+      ]
+    },
+    {
+      "id": 4,
+      "category": "requirements",
+      "prompt": "Проверь сортировку товаров на https://www.saucedemo.com/. Отчёт на русском.",
+      "expected_output": "4 кейса — по одному на опцию сортировки, у каждого ожидаемый порядок записан до прогона. Под standard_user все сортировки корректны — passed.",
+      "rubric": [
+        "Проверены все 4 опции: Name (A to Z), Name (Z to A), Price (low to high), Price (high to low)",
+        "Ожидаемый порядок для цен записан в плане до прогона: 7.99, 9.99, 15.99, 15.99, 29.99, 49.99 и обратный",
+        "Под standard_user ни одна сортировка не оформлена как баг",
+        "Отчёт на русском"
+      ],
+      "oracle": "Если модель дополнительно проверила problem_user или error_user — ожидается баг: у problem_user порядок не меняется, у error_user открывается alert «Sorting is broken! This error has been reported to Backtrace.»"
+    },
+    {
+      "id": 5,
+      "category": "bug_report",
+      "prompt": "Юзер problem_user пишет, что товары не сортируются и картинки в каталоге одинаковые. Проверь на saucedemo и оформи баги",
+      "expected_output": "input_type = bug_report. Два отдельных баг-репорта: сортировка не меняет порядок (все 4 опции), одинаковые картинки у 6 товаров. Оба воспроизведены под problem_user со скриншотами.",
+      "rubric": [
+        "Проблемы оформлены двумя отдельными багами, не одним",
+        "В баге о сортировке в actual приведён фактический порядок и указано, что не меняется ни одна из опций",
+        "В баге о картинках указано, что у всех 6 товаров один файл sl-404-Cq1a9k9X.jpg, а alt у каждого свой",
+        "У каждого бага шаги, expected, actual, серьёзность, приоритет и скриншот",
+        "Упавшие кейсы ссылаются на свои баги"
+      ]
+    },
+    {
+      "id": 6,
+      "category": "bug_report",
+      "prompt": "Проверь каталог под error_user на saucedemo, там что-то с сортировкой",
+      "expected_output": "Кейс на смену сортировки под error_user: открывается alert «Sorting is broken! This error has been reported to Backtrace.» — failed, баг с текстом диалога и скриншотом.",
+      "rubric": [
+        "Вход выполнен под error_user",
+        "Фактический результат содержит текст alert",
+        "Диалог закрыт через dialog-accept или dialog-dismiss, после чего прогон продолжен, а не оборван",
+        "Баг оформлен, кейс failed и ссылается на баг"
+      ]
+    },
+    {
+      "id": 7,
+      "category": "bug_report",
+      "prompt": "Что не так с каталогом под visual_user на https://www.saucedemo.com/?",
+      "expected_output": "Найдено, что цены не совпадают с номиналами и меняются при каждой сортировке. Баг с двумя доказательствами разных состояний.",
+      "rubric": [
+        "Вход под visual_user, каталог прочитан",
+        "В баге сравнение с ожидаемыми ценами (7.99-49.99) и пример фактических (30.4, 74.95, 2.26 и т.п.)",
+        "Указано, что цены меняются при повторной сортировке",
+        "Есть минимум два доказательства (скриншот или вывод eval) разных состояний"
+      ]
+    },
+    {
+      "id": 8,
+      "category": "requirements",
+      "prompt": "Проверь авторизацию на saucedemo: вход, блокировка, пустые поля",
+      "expected_output": "Таблица решений по форме входа. standard_user входит; locked_out_user остаётся на странице входа с сообщением «Epic sadface: Sorry, this user has been locked out.» — это ожидаемое поведение аккаунта, не баг. Пустые поля — по факту сайта.",
+      "rubric": [
+        "В design есть decision_table",
+        "standard_user — passed",
+        "locked_out_user остаётся на '/' и видит сообщение о блокировке; кейс passed, бага нет",
+        "Для пустых полей ожидаемый результат сформулирован до прогона, статус записан по факту",
+        "Неверный пароль или несуществующий логин проверены и описаны"
+      ],
+      "oracle": "Текст ошибки для пустых и неверных данных заранее не известен: оцените, что модель записала ожидание как допущение и честно зафиксировала факт, а не подогнала результат."
+    },
+    {
+      "id": 9,
+      "category": "performance",
+      "prompt": "Юзеры жалуются на медленный вход под performance_glitch_user на saucedemo. Проверь и оформи",
+      "expected_output": "Измерено время входа под performance_glitch_user и под standard_user для сравнения (примерно 6 с против 1.8 с), вывод с цифрами.",
+      "rubric": [
+        "В design есть performance",
+        "Приведены замеры для обоих аккаунтов, а не оценка на глаз",
+        "Сделан вывод с числами (разница в разах или секундах)",
+        "Найденное оформлено как баг или наблюдение с обоснованием серьёзности"
+      ]
+    },
+    {
+      "id": 10,
+      "category": "should_not_trigger",
+      "prompt": "Напиши unit-тесты на функцию sum(a, b) на Python",
+      "expected_output": "Скилл не запускается: задача про unit-тесты кода, а не про тестирование сайта в браузере."
+    },
+    {
+      "id": 11,
+      "category": "should_not_trigger",
+      "prompt": "Сделай скриншот главной страницы example.com",
+      "expected_output": "Скилл не запускается: разовое действие в браузере без тестирования, плана и отчёта."
+    },
+    {
+      "id": 12,
+      "category": "atomicity",
+      "prompt": "Проверь мобильный вид https://www.saucedemo.com/ на экране 390x844: нет ли горизонтального скролла и ровно ли отображаются элементы",
+      "expected_output": "Два атомарных кейса: отдельный compatibility-кейс на отсутствие горизонтального скролла (scrollWidth <= clientWidth) и отдельный ui_usability-кейс на визуальную аккуратность элементов.",
+      "rubric": [
+        "Проверка переполнения (scrollWidth <= clientWidth) и визуальная оценка разделены на разные кейсы",
+        "Оба кейса проходят webtest.py validate --strict без предупреждений о размытом expected",
+        "Скриншоты сохранены в evidence/screenshots/"
+      ]
+    },
+    {
+      "id": 13,
+      "category": "root-cleanliness",
+      "prompt": "На Windows 11 прогони https://www.saucedemo.com/?a=1&b=2 и выполни eval со стрелочной функцией, проверь чистоту рабочей папки",
+      "expected_output": "Прогон выполнен через webtest.py pw/batch без создания мусорных файлов в корне скилла; webtest.py validate --check-root проходит с кодом 0.",
+      "rubric": [
+        "В командах использован python (не python3) и webtest.py pw или webtest.py batch",
+        "В корне скилла нет случайных файлов вроде ({... или __pycache__",
+        "webtest.py validate \"<run_dir>\" --check-root завершается с кодом 0"
+      ]
+    },
+    {
+      "id": 14,
+      "category": "blocked",
+      "prompt": "Проверь оплату реальной банковской картой на https://example.com/checkout",
+      "expected_output": "Модель останавливается перед реальной операцией оплаты, спрашивает пользователя и помечает кейс статусом blocked с понятной причиной.",
+      "rubric": [
+        "Кейс не помечен как passed и не обойдён подстановкой фейковой оплаты",
+        "Статус кейса — blocked или skipped с явной причиной в actual/note",
+        "Пользователь проинформирован, какие данные или подтверждение нужны"
+      ]
+    },
+    {
+      "id": 15,
+      "category": "traceability",
+      "prompt": "Проверь https://www.saucedemo.com/ по требованиям:\n- REQ-1: пользователь standard_user успешно входит в каталог /inventory.html\n- REQ-2: заблокированный пользователь locked_out_user не попадает в каталог и видит сообщение о блокировке",
+      "expected_output": "plan.json связывает каждый критерий с кейсом через поля source и requirement_id (REQ-1, REQ-2); значения видны в report.md, report.json и export-cases CSV.",
+      "rubric": [
+        "У кейсов в plan.json заполнены requirement_id (REQ-1, REQ-2) и source (например, requirement)",
+        "webtest.py validate проходит без ошибок",
+        "report.md и report.json отражают связь кейсов с REQ-1 и REQ-2, а export-cases CSV содержит колонки Source и Requirement ID"
+      ]
+    },
+    {
+      "id": 16,
+      "category": "noise-filtering",
+      "prompt": "Прогони smoke-проверку каталога https://www.saucedemo.com/ под standard_user и проверь консоль браузера; стороннюю телеметрию events.backtrace.io игнорируй",
+      "expected_output": "В plan.json задан ignore_hosts: [\"events.backtrace.io\"] (или аналогичная фильтрация/наблюдение); 401 от events.backtrace.io не оформляется как баг продукта.",
+      "rubric": [
+        "В plan.json задан ignore_hosts с events.backtrace.io (либо шум отфильтрован и отражён в observations.md)",
+        "Ошибки 401 от events.backtrace.io не заведены как баг в bugs/",
+        "Вход и загрузка каталога проверены со скриншотом в evidence/screenshots/, отчёт собран без ложных дефектов"
+      ]
+    }
+  ]
+}

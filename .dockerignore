@@ -1,0 +1,7 @@
+web-test-runs/
+__pycache__/
+*.py[cod]
+.git/
+.github/
+.gitlab-ci.yml
+Jenkinsfile
